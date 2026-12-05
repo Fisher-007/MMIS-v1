@@ -1,30 +1,24 @@
-import argparse
-import traci
-import sumolib
-import numpy as np
-import pandas as pd
 import xml.etree.ElementTree as ET
+
+from traci.exceptions import TraCIException
 
 
 def reset_route_remains(traci, rou_file, curr_color):
-    tree = ET.parse(rou_file)
-    root = tree.getroot()
-
-    counts = 0
-    err_counts = 0
-    for vehicle in root.iter('vehicle'):
-        counts += 1
-        if vehicle.attrib.get('color') == curr_color:
-            continue
-
-        try:
-            route = vehicle.findall('route')[0]
-            traci.vehicle.setRoute(vehicle.attrib.get('id'), route.attrib.get('edges').split())
-        except:
-            err_counts += 1
-            continue
-    
-    print(f"Total error is {err_counts / counts * 100}%")
+    start = traci.simulation.getTime()
+    count = 0
+    rejected = []
+    for vehicle in ET.parse(rou_file).getroot().iter("vehicle"):
+        if float(vehicle.attrib["depart"]) < start:
+            route = vehicle.find("route").attrib["edges"].split()
+            try:
+                traci.vehicle.setRoute(vehicle.attrib["id"], route)
+                count += 1
+            except TraCIException as error:
+                rejected.append((vehicle.attrib["id"], str(error)))
+    print(f"Updated routes for {count} carried vehicles")
+    if rejected:
+        vehicle_id, reason = rejected[0]
+        print(f"SUMO kept {len(rejected)} existing routes. First vehicle {vehicle_id}: {reason}")
 
 
 def init_macro_state(traci):

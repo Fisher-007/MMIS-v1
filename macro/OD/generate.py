@@ -62,7 +62,7 @@ def generate_link_od(network, base, method):
                         "5868813703", "5245311476", "4508903454", "4508903734", "7745754943", "5398296529",
                         "3212055599"]}
 
-    link = pd.read_csv(f"data/macro/{network}_link.csv", header=None)[[0, 1, 2]].rename(columns={0: "id", 1: "from", 2: "to"})
+    link = pd.read_csv(f"data/macro/{network}/{network}_link.csv", header=None)[[0, 1, 2]].rename(columns={0: "id", 1: "from", 2: "to"})
 
     from_link = []
     for node in candidate["from"]:

@@ -151,7 +151,7 @@ def generate_eval_info(network, work_dir, freq, idx=None):
     else:
         suffix = f"_{idx}"
 
-    link = pd.read_csv(link_file, header=None, names=["id", "from", "to", "capacity", "fft", "fft2", "a", "b"])
+    link = pd.read_csv(link_file, header=None, names=["id", "from", "to", "capacity", "fft", "fft2", "a", "b"], dtype={"id": str})
     
     root = ET.Element('additional')
 

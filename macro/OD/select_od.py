@@ -42,88 +42,74 @@ def generate_taz_input(period, pairs, num, work_dir, network, base):
         print(f"Successfully initial the OD file: {od_file}")
 
 
+def write_period_od(table, work_dir, network, period):
+    table = table.groupby(["from", "to"], as_index=False)["demand"].sum()
+    table["additional"] = 0
+    table["ids"] = ""
+    filename = os.path.join(work_dir, f"{network}_od_{period}.csv")
+    table.to_csv(filename, header=False, index=False)
+    return int(table["demand"].sum())
+
+
+def read_demand(filename):
+    return pd.read_csv(filename, header=None, usecols=[0, 1, 2],
+                       names=["from", "to", "demand"], dtype={"from": str, "to": str},
+                       keep_default_na=False)
+
+
 def generate_random_input(period, pairs, work_dir, network, base):
-
-    full_od_file = os.path.join(demand_dir, network, base, f"{network}_od_verified.csv")
-    od_full = pd.read_csv(full_od_file, header=None, names=["from", "to", "demand"], low_memory=False)
-    print(od_full.head())
-
+    filename = os.path.join(demand_dir, network, base, f"{network}_od_verified.csv")
+    candidates = read_demand(filename)
+    total = 0
     for idx in range(1, period + 1):
-        od_file = work_dir + f"/{network}_od_{idx}.csv"
-        N = pairs
-
-        od = od_full.sample(n=N, random_state=7)
-
-        od.to_csv(od_file, index=False, header=False)
-        print(pd.read_csv(od_file).head())
+        selected = candidates.sample(n=pairs, random_state=7)
+        total += write_period_od(selected, work_dir, network, idx)
+    return total
 
 
 def generate_rule_input(mode, period, pairs, num, work_dir, network, base):
-
-    N = int(pairs) * int(num)
-
-    od_file = os.path.join(demand_dir, network, base, mode, f"{network}_od.csv")
-    od = pd.read_csv(od_file, header=None, names=["from", "to", "demand", "additional", "ids"]).replace(np.nan, '')
-    
-    od["demand"] = 1
-
-    od = pd.concat([od for _ in range(int(num))]).reset_index(drop=True)
-    od = od.sample(frac=1, random_state=777).reset_index(drop=True)
-
-    for idx in range(1, period + 1):
-        output_od_file = work_dir + f"/{network}_od_{idx}.csv"
-
-        # od_selected = od.loc[int(N * (idx - 1) / period): int(N * idx / period)]
-        od_selected = od.sample(n=int(N/4), random_state=idx)
-
-        od_selected = od_selected.groupby(by=["from", "to"], as_index=False).agg({"demand": "sum"})
-        od_selected["additional"] = 0
-        od_selected["ids"] = ""
-
-        od_selected.to_csv(output_od_file, index=False, header=False)
-
-        print(f"Successfully initial the OD file: {od_file}")
-
-    return N
+    total = int(pairs) * int(num)
+    filename = os.path.join(demand_dir, network, base, mode, f"{network}_od.csv")
+    candidates = read_demand(filename)
+    candidates["demand"] = 1
+    candidates = pd.concat([candidates] * int(num), ignore_index=True)
+    candidates = candidates.sample(frac=1, random_state=777).reset_index(drop=True)
+    for i in range(period):
+        count = total * (i + 1) // period - total * i // period
+        selected = candidates.sample(n=count, random_state=i + 1)
+        write_period_od(selected, work_dir, network, i + 1)
+    return total
 
 
 def generate_taz_input_v2(mode, period, pairs, num, work_dir, network, base):
-
-    od_file = os.path.join(demand_dir, network, base, mode, f"{network}_od.csv")
-    od = pd.read_csv(od_file, header=None, names=["from", "to", "demand", "additional", "ids"]).replace(np.nan, '')
-
-    od["demand"] = od["demand"] * num
-    expanded_od = pd.DataFrame({"from": [], "to": [], "demand": []})
-    for idx in od.index:
-        for _ in range(int(od.loc[idx, "demand"])):
-            expanded_od.loc[len(expanded_od)] = {"from": od.loc[idx, "from"], "to": od.loc[idx, "to"], "demand": 1}
-    expanded_od = expanded_od.sample(frac=1, random_state=777).reset_index(drop=True)
-
-    N = len(expanded_od)
-
-    for idx in range(1, period + 1):
-        output_od_file = work_dir + f"/{network}_od_{idx}.csv"
-
-        od_selected = expanded_od.loc[int(N * (idx - 1) / period): int(N * idx / period)]
-
-        od_selected = od_selected.groupby(by=["from", "to"], as_index=False).agg({"demand": "sum"})
-        od_selected["additional"] = 0
-        od_selected["ids"] = ""
-
-        od_selected.to_csv(output_od_file, index=False, header=False)
-
-        print(f"Successfully initial the OD file: {od_file}")
-    
-    return N
+    filename = os.path.join(demand_dir, network, base, mode, f"{network}_od.csv")
+    demand = read_demand(filename)
+    trips = demand.loc[demand.index.repeat((demand["demand"] * num).astype(int))].copy()
+    trips["demand"] = 1
+    trips = trips.sample(frac=1, random_state=777).reset_index(drop=True)
+    for i in range(period):
+        selected = trips.iloc[len(trips) * i // period : len(trips) * (i + 1) // period]
+        write_period_od(selected, work_dir, network, i + 1)
+    return len(trips)
 
 
-def generate_input(mode, period, pairs, num, work_dir, network, base):
+def generate_input(mode, period, pairs, num, work_dir, network, base, period_dir=None):
+    if mode == "periods":
+        total = 0
+        directory = period_dir or os.path.join(demand_dir, network, base, mode)
+        for idx in range(1, period + 1):
+            filename = os.path.join(directory, f"{network}_od_{idx}.csv")
+            demand = read_demand(filename)
+            demand["demand"] = (demand["demand"] * num).astype(int)
+            total += write_period_od(demand, work_dir, network, idx)
+        return total
     if mode == "taz":
         return generate_taz_input_v2(mode, period, pairs, num, work_dir, network, base)
-    elif mode == "random":
-        generate_random_input(period, pairs, work_dir, network, base)
-    elif mode == "rule":
+    if mode == "random":
+        return generate_random_input(period, pairs, work_dir, network, base)
+    if mode == "rule":
         return generate_rule_input(mode, period, pairs, num, work_dir, network, base)
+    raise ValueError(f"Unknown demand method {mode}")
 
 
 if __name__ == '__main__':
@@ -141,9 +127,4 @@ if __name__ == '__main__':
 
     args = parser.parse_args()
 
-    if args.mode == "taz":
-        generate_taz_input_v2(args.mode, args.period, args.pairs, args.num, args.work_dir, args.network, args.base)
-    elif args.mode == "random":
-        generate_random_input(args.period, args.pairs, args.work_dir, args.network, args.base)
-    elif args.mode == "rule":
-        generate_rule_input(args.mode, args.period, args.pairs, args.num, args.work_dir, args.network, args.base)
+    generate_input(args.mode, args.period, args.pairs, args.num, args.work_dir, args.network, args.base)
